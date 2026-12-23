@@ -147,6 +147,9 @@ class SessionTest {
     @Test fun `سطر الشرح يجمع المتكرر`() {
         assertThat(LiveLine.of(listOf(obj("person", 0f, 0f), obj("person", .5f, 0f), obj("cup", .3f, .3f, score = .5f)), "ar", name))
             .isEqualTo("شخص ×2، كوب")
+        // القراءة اللاتينية معزولة حتى لا ينقلب ترتيبها داخل سطر عربي
+        assertThat(isolate("0-10 bar")).isEqualTo("\u20680-10 bar\u2069")
+        assertThat(isolate("كرسي")).isEqualTo("كرسي")
         assertThat(LiveLine.of(emptyList(), "ar", name)).isEmpty()
     }
 }

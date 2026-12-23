@@ -70,11 +70,16 @@ class Recorder(initial: List<Seen> = emptyList()) {
     companion object { const val LIMIT = 300 }
 }
 
+/** يعزل النص اللاتيني حتى لا ينقلب ترتيبه داخل سطر عربي (مثل 24.5 °C). */
+fun isolate(s: String) = if (s.any { it in 'A'..'z' || it.isDigit() }) "\u2068$s\u2069" else s
+
 /** سطر الشرح البسيط من الجهاز: أسماء الأشياء مع العدد، مثل «شخص ×2، كرسي». */
 object LiveLine {
     fun of(now: List<Detection>, lang: String, name: (Detection) -> String): String {
         val sep = if (lang == "ar") "، " else ", "
         return now.groupBy { name(it) }.entries.sortedByDescending { e -> e.value.maxOf { it.score } }.take(4)
-            .joinToString(sep) { (n, l) -> if (l.size > 1) "$n ×${l.size}" else n }
+            .joinToString(sep) { (n, l) -> val safe = isolate(n)
+                if (l.size > 1) "$safe ×${l.size}" else safe
+            }
     }
 }
