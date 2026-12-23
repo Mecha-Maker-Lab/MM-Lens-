@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 
 /** ألوان الهوية: فضي وأسود، والبنفسجي للفعل والعنصر المحدد فقط. */
 val Violet = Color(0xFFB07CFF)
+val OnViolet = Color(0xFF1C0540)
 val VioletDeep = Color(0xFF5E20BE)
 val Silver = Color(0xFFDCE0E8)
 val Ink = Color(0xFF0C0D12)

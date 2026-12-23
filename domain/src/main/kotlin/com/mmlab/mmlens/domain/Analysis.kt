@@ -91,7 +91,7 @@ Reply with one JSON object and nothing else:
     private fun inspect(langCode: String, f: Finding): String {
         val l = lang(langCode)
         return """
-You inspect photos for visible defects. The on-device guess for the item is ${quote(f.name, 80)}; it may be wrong.${if (f.text.isBlank()) "" else " Text on it: ${quote(f.text, 600)}."}
+You inspect photos for visible defects.${if (f.name.isBlank()) "" else " The on-device guess for the item is ${quote(f.name, 80)}; it may be wrong."}${if (f.text.isBlank()) "" else " Text on it: ${quote(f.text, 600)}."}
 Look only for defects that make sense for this kind of item: scratches and cracks, broken or missing parts, rust, corrosion, stains and leaks, misalignment, deformation or poor fit.
 Write every field in $l.
 Rules:

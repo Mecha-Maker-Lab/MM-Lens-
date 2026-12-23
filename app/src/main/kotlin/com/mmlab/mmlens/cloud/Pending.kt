@@ -10,13 +10,19 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.mmlab.mmlens.App
 import com.mmlab.mmlens.domain.AnalysisException
+import com.mmlab.mmlens.domain.Ask
+import com.mmlab.mmlens.domain.Deep
 import com.mmlab.mmlens.domain.Failure
+import com.mmlab.mmlens.domain.Finding
 import com.mmlab.mmlens.domain.Prompts
 import com.mmlab.mmlens.domain.ReplyParser
 import com.mmlab.mmlens.domain.Session
-import com.mmlab.mmlens.domain.ShotStatus
+import com.mmlab.mmlens.domain.Status
+import com.mmlab.mmlens.domain.Wrap
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** يحلل اللقطات المؤجلة عند عودة الإنترنت، ثم يكتب ملخص الجلسات المنتهية. */
+/** يحلل العناصر المؤجلة عند عودة الإنترنت. */
 class PendingWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as App
@@ -33,41 +39,45 @@ class PendingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 }
 
+/** يضع رد النموذج في مكانه من العنصر. يرمي [AnalysisException] إن لم يُفهم الرد. */
+fun Finding.answered(ask: Ask, reply: String): Finding = when (ask.deep) {
+    Deep.EXPLAIN -> ReplyParser.analysis(reply).let { a -> copy(result = a, name = if (renamed || a.title.isBlank()) name else a.title) }
+    Deep.INSPECT -> ReplyParser.analysis(reply).let { a -> copy(check = a, name = if (renamed || a.title.isBlank() || result != null) name else a.title) }
+    Deep.COUNT -> ReplyParser.counted(reply).let { c -> copy(count = c.count, points = c.points, name = if (renamed || c.name.isBlank() || key.isNotBlank()) name else c.name) }
+}.copy(status = Status.DONE, ask = null)
+
 /** false يعني أن الشبكة انقطعت مجددًا ويجب إعادة المحاولة. */
 suspend fun runPending(app: App): Boolean {
     // تغيّر المزود قبل موافقة المستخدم عليه: لا نرسل له شيئًا حتى يوافق
     if (!app.prefs.agreed(app.prefs.provider)) return true
-    for (s in app.store.all.value) {
-        for (shot in s.shots.filter { it.status == ShotStatus.PENDING && it.id !in app.inFlight }) {
-            val file = app.store.image(s.id, shot.image)
-            val done = try {
-                val a = ReplyParser.analysis(app.cloud.ask(app, shot.prompt, file.readBytes()))
-                shot.copy(status = ShotStatus.DONE, result = a)
-            } catch (e: AnalysisException) {
-                // ازدحام أو انقطاع مؤقت: تبقى اللقطة منتظرة
-                if (e.failure == Failure.NO_NETWORK || e.failure == Failure.BUSY) return false
-                shot.copy(status = ShotStatus.FAILED)
-            } catch (_: java.io.IOException) {
-                shot.copy(status = ShotStatus.FAILED)
-            }
-            app.store.update(s.id) { now -> now.copy(shots = now.shots.map { if (it.id == shot.id) done else it }) }
+    for (s in app.store.all.value) for (f in s.items) {
+        val ask = f.ask
+        if (f.status != Status.PENDING || ask == null || !app.inFlight.add(f.id)) continue
+        try {
+            val reply = app.cloud.ask(app, ask.prompt, app.store.image(s.id, f.image).readBytes())
+            app.store.change(s.id, f.id) { it.answered(ask, reply) }
+        } catch (e: AnalysisException) {
+            // ازدحام أو انقطاع مؤقت: يبقى العنصر منتظرًا
+            if (e.failure == Failure.NO_NETWORK || e.failure == Failure.BUSY) return false
+            app.store.change(s.id, f.id) { it.copy(status = Status.FAILED, ask = null) }
+        } catch (_: java.io.IOException) {
+            app.store.change(s.id, f.id) { it.copy(status = Status.FAILED, ask = null) }
+        } finally {
+            app.inFlight -= f.id
         }
-        if (app.store.get(s.id)?.let { summarize(app, it) } == false) return false
     }
     return true
 }
 
 /**
- * يكتب ملخص الجلسة المنتهية مرة واحدة. فشله لا يعطل التقرير، فاللقطات والجدول موجودة.
- * يعيد false إن انقطع الإنترنت ويلزم العودة لاحقًا.
+ * ملخص للتقرير عند التصدير فقط. إن تأخر أو تعذر يخرج التقرير دونه، فالعناصر كلها فيه.
+ * لا يُطلب إن لم تُرسل أي صورة من قبل: لا جديد يضيفه النموذج.
  */
-suspend fun summarize(app: App, s: Session): Boolean {
-    if (!app.prefs.agreed(app.prefs.provider) || s.endMs == null || s.pending || s.summary.isNotBlank() || s.shots.none { it.result != null }) return true
-    return try {
-        val w = ReplyParser.wrap(app.cloud.ask(app, Prompts.wrap(s.lang, s), null))
-        app.store.update(s.id) { it.copy(summary = w.summary, notes = w.notes) }
-        true
-    } catch (e: AnalysisException) {
-        e.failure != Failure.NO_NETWORK
+suspend fun summaryFor(app: App, s: Session): Wrap? {
+    if (s.summary.isNotBlank()) return Wrap(s.summary, s.notes)
+    if (!app.prefs.agreed(app.prefs.provider) || s.items.none { it.result != null || it.check != null }) return null
+    val job = app.scope.async {
+        try { ReplyParser.wrap(app.cloud.ask(app, Prompts.wrap(s.lang, s.items), null)) } catch (_: AnalysisException) { null }
     }
+    return withTimeoutOrNull(25_000) { job.await() }
 }

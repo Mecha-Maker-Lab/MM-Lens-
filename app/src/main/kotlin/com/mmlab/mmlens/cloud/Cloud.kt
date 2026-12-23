@@ -70,7 +70,7 @@ class Cloud(
     private val io: CoroutineDispatcher,
     private val send: (HttpCall) -> HttpReply = ::httpSend,
 ) {
-    /** يعيد نص الرد. [jpeg] فارغ لطلب ملخص التقرير، وهو لا يُحسب من الحد اليومي. */
+    /** يعيد نص الرد. [jpeg] فارغ لملخص التقرير والترجمة، ولا يُحسبان من الحد اليومي. */
     suspend fun ask(context: Context, prompt: String, jpeg: ByteArray?): String {
         val p = prefs.provider
         return if (p == Provider.MMLENS) server(context, prompt, jpeg) else withContext(io) {
@@ -93,6 +93,7 @@ class Cloud(
         val token = google.token(context, interactive = false) ?: throw AnalysisException(Failure.NEEDS_SIGN_IN)
         val body = buildJsonObject { put("prompt", prompt); if (jpeg != null) put("image", jpeg.b64()) }.toString()
         val r = withContext(io) { send(HttpCall("${BuildConfig.SERVER_URL}/analyze", mapOf("Authorization" to "Bearer $token"), body)) }
+        r.field("left")?.toIntOrNull()?.let { prefs.left = it }
         when (r.status) {
             in 200..299 -> Unit
             401 -> throw AnalysisException(Failure.NEEDS_SIGN_IN)
@@ -102,11 +103,14 @@ class Cloud(
         return r.field("text") ?: throw AnalysisException(Failure.BAD_REPLY)
     }
 
-    /** معرّف المستخدم لدى الخادم، يُربط به إعلان المكافأة ليتحقق منه الخادم بنفسه. */
+    /** معرّف المستخدم لدى الخادم، يُربط به إعلان المكافأة ليتحقق منه الخادم بنفسه. ويحدّث الرصيد المتبقي. */
     suspend fun rewardUser(context: Context): String? {
         val token = google.token(context, interactive = false) ?: return null
         return withContext(io) {
-            runCatching { send(HttpCall("${BuildConfig.SERVER_URL}/me", mapOf("Authorization" to "Bearer $token"), null)).field("uid") }.getOrNull()
+            runCatching { send(HttpCall("${BuildConfig.SERVER_URL}/me", mapOf("Authorization" to "Bearer $token"), null)) }.getOrNull()?.let { r ->
+                r.field("left")?.toIntOrNull()?.let { prefs.left = it }
+                r.field("uid")
+            }
         }
     }
 

@@ -258,6 +258,24 @@ class PinTest {
     private fun tracker(key: String = "cup") = PinTracker(Kind.OBJECT, key, Box(.4f, .4f, .6f, .6f), 1, red, false)
     private fun List<TrackNote>.events() = map { it.event }
 
+    @Test fun `توقف التحليل أثناء التجميد ليس خروجًا للعنصر`() {
+        val t = tracker()
+        t.update(listOf(obj("cup", .4f, .4f, id = 1)), null, 100, false) { red }
+        // عشر ثوانٍ على شاشة أخرى، ثم إطار فاته العنصر، ثم عاد
+        assertThat(t.update(emptyList(), null, 10_100, false) { red }).isEmpty()
+        assertThat(t.update(listOf(obj("cup", .4f, .4f, id = 1)), null, 10_200, false) { red }).isEmpty()
+        assertThat(t.visibleMs).isAtMost(600)
+    }
+
+    @Test fun `عنصر ثُبّت من صورة مجمدة يُربط بشبيهه الحي ولو تحرك الهاتف`() {
+        val t = tracker()
+        t.update(listOf(obj("cup", .1f, .1f, id = 5)), null, 100, true) { red }
+        assertThat(t.box!!.l).isWithin(.01f).of(.1f)
+        // وبعد ربطه لا يقفز إلى كوب آخر بعيد
+        t.update(listOf(obj("cup", .7f, .7f, id = 6)), null, 200, true) { red }
+        assertThat(t.box!!.l).isWithin(.01f).of(.1f)
+    }
+
     @Test fun `الخروج ثم العودة بمعرّف جديد يستأنف`() {
         val t = tracker()
         var now = 0L

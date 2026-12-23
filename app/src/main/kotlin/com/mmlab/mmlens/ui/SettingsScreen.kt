@@ -11,11 +11,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import com.mmlab.mmlens.domain.Failure
 import com.mmlab.mmlens.domain.ModelInfo
 import com.mmlab.mmlens.domain.Provider
 import com.mmlab.mmlens.domain.ProviderApi
+import com.mmlab.mmlens.domain.isolate
 
 data class SettingsState(
     val provider: Provider,
@@ -47,6 +50,9 @@ data class SettingsState(
     val loading: Boolean = false,
     val failure: Failure? = null,
     val adPrivacy: Boolean = false,
+    /** المتبقي اليوم من التحليلات المجانية، وnull إن لم يُعرف. */
+    val left: Int? = null,
+    val lock: Boolean = false,
 )
 
 sealed interface SettingsEvent {
@@ -60,6 +66,7 @@ sealed interface SettingsEvent {
     data object SignOut : SettingsEvent
     data class Language(val tag: String) : SettingsEvent
     data object AdPrivacy : SettingsEvent
+    data class Lock(val on: Boolean) : SettingsEvent
 }
 
 @Composable
@@ -91,6 +98,7 @@ fun SettingsScreen(s: SettingsState, onBack: () -> Unit, onEvent: (SettingsEvent
         if (s.provider == Provider.MMLENS) {
             if (s.signedIn) {
                 Text(stringResource(R.string.signed_in))
+                Text(if (s.left == null) stringResource(R.string.left_none) else stringResource(R.string.left, "${s.left}"), style = MaterialTheme.typography.bodyLarge)
                 TextButton({ onEvent(SettingsEvent.SignOut) }) { Text(stringResource(R.string.sign_out)) }
             } else {
                 Wide(R.string.sign_in) { onEvent(SettingsEvent.SignIn) }
@@ -102,7 +110,7 @@ fun SettingsScreen(s: SettingsState, onBack: () -> Unit, onEvent: (SettingsEvent
                 s.model.isBlank() -> stringResource(R.string.model_none)
                 else -> s.model
             }
-            Text(stringResource(R.string.model_current, model), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.model_current, isolate(model)), style = MaterialTheme.typography.bodyLarge)
             Wide(R.string.model_choose, !s.loading) { onEvent(SettingsEvent.LoadModels) }
             TextButton({ onEvent(SettingsEvent.DeleteKey) }) { Text(stringResource(R.string.key_delete), color = MaterialTheme.colorScheme.error) }
         } else {
@@ -118,8 +126,13 @@ fun SettingsScreen(s: SettingsState, onBack: () -> Unit, onEvent: (SettingsEvent
         val lang = stringResource(R.string.lang)
         LANGUAGES.forEach { (tag, name) -> Choice(name, null, tag == lang) { onEvent(SettingsEvent.Language(tag)) } }
 
+        Text(stringResource(R.string.privacy), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(s.lock, role = Role.Switch) { onEvent(SettingsEvent.Lock(it)) }, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.lock), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(s.lock, null)
+        }
         if (s.adPrivacy) TextButton({ onEvent(SettingsEvent.AdPrivacy) }) { Text(stringResource(R.string.ad_privacy)) }
-        Text(stringResource(R.string.version, BuildConfig.VERSION_NAME), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.version, isolate(BuildConfig.VERSION_NAME)), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     s.models?.let { list ->
         AlertDialog({ onEvent(SettingsEvent.CloseModels) }, title = { Text(stringResource(R.string.model_choose)) },

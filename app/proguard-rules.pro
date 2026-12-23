@@ -5,5 +5,5 @@
 -dontwarn com.google.auto.value.**
 -dontwarn javax.lang.model.**
 -assumenosideeffects class android.util.Log { public static int v(...); public static int d(...); public static int i(...); }
-# ميزة ImageEmbedder في MediaPipe غير مستخدمة هنا ومكتبتها الاختيارية غير مضمّنة
+# مكتبة اختيارية تشير إليها MediaPipe لنماذج لغوية لا نستخدمها، وهي غير مضمّنة
 -dontwarn com.google.ai.edge.litertlm.**

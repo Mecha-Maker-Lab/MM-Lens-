@@ -8,8 +8,12 @@ import com.mmlab.mmlens.ads.Ads
 import com.mmlab.mmlens.cloud.Cloud
 import com.mmlab.mmlens.cloud.GoogleAuth
 import com.mmlab.mmlens.data.KeyVault
+import com.mmlab.mmlens.data.Places
 import com.mmlab.mmlens.data.Prefs
 import com.mmlab.mmlens.data.SessionStore
+import com.mmlab.mmlens.domain.Provider
+import com.mmlab.mmlens.vision.CardReader
+import com.mmlab.mmlens.vision.Motion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +26,7 @@ class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val io = Dispatchers.IO
 
-    /** لقطات تُحلَّل الآن في المقدمة، حتى لا يرسلها العامل الخلفي مرة ثانية. */
+    /** عناصر تُحلَّل الآن، حتى لا يُرسل العنصر نفسه من مكانين. */
     val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val prefs by lazy { Prefs(this) }
     val keys by lazy { KeyVault(this) }
@@ -30,6 +34,15 @@ class App : Application() {
     val store by lazy { SessionStore(File(filesDir, "sessions")) }
     val cloud by lazy { Cloud(prefs, keys, google, io) }
     val ads by lazy { Ads(this) }
+    val places by lazy { Places(this, prefs) }
+    val reader by lazy { CardReader(this) }
+    val motion by lazy { Motion(this) }
+
+    /** فُتحت قائمة مشاركة التقرير؛ عند العودة يظهر إعلان واحد. */
+    var shared = false
+
+    /** المتبقي اليوم إن كان المستخدم على التحليلات المجانية من خادمنا. */
+    fun freeLeft() = if (prefs.provider == Provider.MMLENS) prefs.left else null
 
     /** العربية هي اللغة عند أول تشغيل، ثم يُحترم اختيار المستخدم. */
     fun firstRunLanguage() {

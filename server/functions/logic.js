@@ -2,7 +2,7 @@
 const crypto = require("node:crypto");
 
 const FREE_PER_DAY = 10; // تحليلات الصور المجانية لكل مستخدم يوميًا
-const TEXT_PER_DAY = 20; // ملخصات التقارير لا تُحسب من العشرة، لكن لها سقف يمنع إساءة الاستخدام
+const TEXT_PER_DAY = 40; // الترجمة وملخصات التقارير لا تُحسب من العشرة، لكن لها سقف يمنع إساءة الاستخدام
 const MAX_IMAGE = 4_000_000; // حروف base64
 const MAX_PROMPT = 30_000;
 
@@ -17,6 +17,12 @@ function take(user, now, isImage) {
   if (u.images < FREE_PER_DAY) return { ...u, images: u.images + 1, last: "free" };
   // رصيد الإعلانات يُستخدم بعد المجاني ولا ينتهي مع اليوم
   return u.bonus > 0 ? { ...u, bonus: u.bonus - 1, last: "bonus" } : null;
+}
+
+/** تحليلات الصور المتبقية: مجاني اليوم مع رصيد الإعلانات. */
+function left(user, now) {
+  const used = user.day === day(now) ? user.images || 0 : 0;
+  return Math.max(0, FREE_PER_DAY - used) + (user.bonus || 0);
 }
 
 /** يعيد الرصيد إن فشل النموذج، فلا يخسر المستخدم تحليلًا لم يحصل عليه. */
@@ -54,4 +60,4 @@ function verifyReward(rawQuery, keys) {
   return { uid: one("user_id"), id: one("transaction_id"), unit: one("ad_unit") };
 }
 
-module.exports = { take, refund, validate, verifyReward, day, FREE_PER_DAY, TEXT_PER_DAY };
+module.exports = { take, left, refund, validate, verifyReward, day, FREE_PER_DAY, TEXT_PER_DAY };

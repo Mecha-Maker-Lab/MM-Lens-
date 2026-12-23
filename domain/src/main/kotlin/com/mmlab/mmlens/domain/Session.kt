@@ -37,6 +37,8 @@ data class Finding(
     val compare: Analysis? = null,
     val translation: String = "",
     val count: Int? = null,
+    /** مجموع اللقطات التي جمعها المستخدم بزر «جمع». */
+    val sum: Int = 0,
     val points: List<Pt> = emptyList(),
     val measures: List<Measure> = emptyList(),
     val measureImage: String = "",
@@ -50,6 +52,9 @@ data class Finding(
 
     /** لا نتيجة ولا قياس ولا تعديل بعد، فيمكن تحديث صورته بأحدث لقطة. */
     val plain get() = status == Status.NONE && result == null && check == null && compare == null && count == null && measures.isEmpty()
+
+    /** العدد الذي يظهر في السجل والتقرير. */
+    val total get() = if (sum > 0) sum else count
 
     /** العنصر نفسه في الجلسة: النص بحروفه، والشيء بنوعه وتشابه صورته. */
     fun sameAs(o: Finding, similarity: Float?): Boolean {

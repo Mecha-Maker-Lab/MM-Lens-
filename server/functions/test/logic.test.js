@@ -1,5 +1,5 @@
 const test = require("node:test"), assert = require("node:assert"), crypto = require("node:crypto");
-const { take, refund, validate, verifyReward, day, FREE_PER_DAY } = require("../logic");
+const { take, left, refund, validate, verifyReward, day, FREE_PER_DAY, TEXT_PER_DAY } = require("../logic");
 const T = Date.UTC(2026, 11, 23, 10);
 
 test("عشرة تحليلات يوميًا ثم رصيد الإعلان ثم المنع", () => {
@@ -12,8 +12,15 @@ test("عشرة تحليلات يوميًا ثم رصيد الإعلان ثم ا�
 test("الملخص لا يُحسب من العشرة وله سقف", () => {
   let u = take({}, T, false);
   assert.equal(u.images, 0);
-  for (let i = 0; i < 19; i++) u = take(u, T, false);
+  for (let i = 1; i < TEXT_PER_DAY; i++) u = take(u, T, false);
   assert.equal(take(u, T, false), null);
+});
+test("المتبقي يشمل رصيد الإعلان ويتجدد كل يوم", () => {
+  assert.equal(left({}, T), 10);
+  const u = take({ bonus: 2 }, T, true);
+  assert.equal(left(u, T), 11);
+  assert.equal(left(u, T + 86400000), 12);
+  assert.equal(left(take(u, T, false), T), 11);
 });
 test("الفشل يعيد الرصيد نفسه", () => {
   const u = take({}, T, true);

@@ -17,7 +17,7 @@ import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
 import com.mmlab.mmlens.BuildConfig
 
-/** إعلان بيني بعد إغلاق تقرير الجلسة، وإعلان مكافأة يختاره المستخدم. لا إعلان فوق الكاميرا. */
+/** إعلان بيني عند العودة بعد مشاركة PDF، وإعلان مكافأة يختاره المستخدم. لا إعلان فوق الكاميرا. */
 class Ads(private val context: Context) {
     private val consent: ConsentInformation by lazy { UserMessagingPlatform.getConsentInformation(context) }
     private var ready: InterstitialAd? = null

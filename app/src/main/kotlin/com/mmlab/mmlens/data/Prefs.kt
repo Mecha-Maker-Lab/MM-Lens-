@@ -30,6 +30,32 @@ class Prefs(context: Context) {
     fun agreed(of: Provider) = p.getBoolean("agreed_${of.name}", false)
     fun agree(of: Provider) = p.edit { putBoolean("agreed_${of.name}", true) }
 
+    /** الوضع الحر: قراءة وتعرف فقط دون سجل. */
+    var free: Boolean
+        get() = p.getBoolean("free", false)
+        set(v) = p.edit { putBoolean("free", v) }
+
+    /** عرف المستخدم أن اللمس يفتح البطاقة، فلا يظهر الإرشاد مجددًا. */
+    var guided: Boolean
+        get() = p.getBoolean("guided", false)
+        set(v) = p.edit { putBoolean("guided", v) }
+
+    var place: Boolean
+        get() = p.getBoolean("place", false)
+        set(v) = p.edit { putBoolean("place", v) }
+
+    /** قفل السجل بالبصمة أو قفل الشاشة. */
+    var lock: Boolean
+        get() = p.getBoolean("lock", false)
+        set(v) = p.edit { putBoolean("lock", v) }
+
+    /** التحليلات المجانية المتبقية اليوم كما أخبرنا الخادم، وnull إن لم تُعرف بعد. اليوم بتوقيت UTC مثل الخادم. */
+    var left: Int?
+        get() = if (p.getString("left_day", null) == today()) p.getInt("left", 0) else null
+        set(v) = p.edit { if (v == null) remove("left_day") else { putString("left_day", today()); putInt("left", v) } }
+
+    private fun today() = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+
     var signedIn: Boolean
         get() = p.getBoolean("signed_in", false)
         set(v) = p.edit { putBoolean("signed_in", v) }

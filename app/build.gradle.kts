@@ -20,8 +20,8 @@ android {
         applicationId = "com.mmlab.mmlens"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // معرّفات Google التجريبية الرسمية للإعلانات حتى توضع الحقيقية
         manifestPlaceholders["admobAppId"] = secret("MMLENS_ADMOB_APP_ID") ?: "ca-app-pub-3940256099942544~3347511713"
         buildConfigField("String", "AD_INTERSTITIAL", "\"${secret("MMLENS_ADMOB_INTERSTITIAL_ID") ?: "ca-app-pub-3940256099942544/1033173712"}\"")
@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.mlkit.text)
     implementation(libs.mlkit.barcode)
     implementation(libs.mlkit.face)
+    implementation(libs.arcore)
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)

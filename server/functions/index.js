@@ -3,7 +3,7 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const { OAuth2Client } = require("google-auth-library");
-const { take, refund, validate, verifyReward, day } = require("./logic");
+const { take, left, refund, validate, verifyReward, day } = require("./logic");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -70,14 +70,17 @@ exports.api = onRequest({ secrets: [MODEL_KEY], timeoutSeconds: 90, memory: "512
   }
   const uid = await userOf(req);
   if (!uid) return res.status(401).json({ error: "sign_in" });
-  if (req.path === "/me" && req.method === "GET") return res.json({ uid });
+  if (req.path === "/me" && req.method === "GET") {
+    const u = (await db.doc(`users/${uid}`).get()).data() || {};
+    return res.json({ uid, left: left(u, Date.now()) });
+  }
   if (req.path !== "/analyze" || req.method !== "POST") return res.status(404).end();
   if (!validate(req.body)) return res.status(400).json({ error: "bad_request" });
   const now = Date.now();
   const held = await change(uid, (u) => take(u, now, req.body.image !== undefined));
-  if (!held) return res.status(402).json({ error: "quota" });
+  if (!held) return res.status(402).json(req.body.image === undefined ? { error: "quota" } : { error: "quota", left: 0 });
   try {
-    return res.json({ text: await askModel(req.body.prompt, req.body.image) });
+    return res.json({ text: await askModel(req.body.prompt, req.body.image), left: left(held, now) });
   } catch (e) {
     await change(uid, (u) => refund(u, held.last, day(now)));
     console.error(e.message);

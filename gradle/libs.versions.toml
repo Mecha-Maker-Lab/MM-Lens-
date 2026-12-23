@@ -56,6 +56,7 @@ camerax = "1.7.0"
 playFeatureDelivery = "2.1.0"
 
 [libraries]
+arcore = { module = "com.google.ar:core", version = "1.58.0" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
 mlkit-barcode = { module = "com.google.mlkit:barcode-scanning", version = "17.3.0" }
 mlkit-face = { module = "com.google.mlkit:face-detection", version = "16.1.7" }

@@ -149,7 +149,9 @@ class PinTracker(val kind: Kind, val key: String, start: Box, private var id: In
     val notes = mutableListOf<TrackNote>()
     private var last = start
     private var seenAt = 0L
+    private var calledAt = 0L
     private var gone = false
+    private var ever = false
     private var colorSince = 0L
     private var movedAt = -COOL
     private var near: MutableSet<Int>? = null
@@ -160,6 +162,9 @@ class PinTracker(val kind: Kind, val key: String, start: Box, private var id: In
      */
     fun update(all: List<Detection>, patch: Box?, nowMs: Long, cameraMoving: Boolean, colorOf: (Box) -> ColorSig?): List<TrackNote> {
         if (ended) return emptyList()
+        // توقف التحليل نفسه (تجميد أو شاشة أخرى) ليس غيابًا للعنصر
+        if (calledAt != 0L && nowMs - calledAt > PAUSE && seenAt != 0L) seenAt += nowMs - calledAt
+        calledAt = nowMs
         val before = notes.size
         val hit = if (byPatch) patch?.let { Detection(kind, key, 1f, it, id) } else find(all, colorOf)
         if (hit == null) {
@@ -176,6 +181,7 @@ class PinTracker(val kind: Kind, val key: String, start: Box, private var id: In
         if (gone) { gone = false; near = null; notes += TrackNote(PinEvent.BACK, nowMs) }
         else if (seenAt != 0L) visibleMs += min(500, nowMs - seenAt)
         seenAt = nowMs
+        ever = true
         id = hit.id
         last = hit.box
         box = hit.box
@@ -193,8 +199,9 @@ class PinTracker(val kind: Kind, val key: String, start: Box, private var id: In
         val same = all.filter { it.kind == kind && it.key == key }
         same.firstOrNull { it.id == id }?.let { return it }
         if (!gone) same.maxByOrNull { it.box.iou(last) }?.takeIf { it.box.iou(last) > .2f }?.let { return it }
-        if (person && gone) return null
-        // عاد بعد غياب: النوع نفسه واللون والشكل متقاربان
+        // ظاهر قبل لحظات واختفى: ننتظر المهلة قبل البحث عن شبيه له
+        if (ever && !gone) return null
+        // عاد بعد غياب، أو ثُبّت من صورة مجمّدة ثم تحرك الهاتف: النوع نفسه واللون والشكل متقاربان
         val ratio = last.w / max(last.h, 1e-3f)
         return same.filter { d -> (d.box.w / max(d.box.h, 1e-3f) / ratio).let { it in .55f..1.8f } }
             .mapNotNull { d -> val c = color ?: return@mapNotNull d to 0f; colorOf(d.box)?.let { d to it.distance(c) } }
@@ -242,6 +249,7 @@ class PinTracker(val kind: Kind, val key: String, start: Box, private var id: In
 
     private companion object {
         const val GONE = 900L
+        const val PAUSE = 1_500L
         const val TRAIL = 3_000L
         const val COOL = 4_000L
         const val CLOSE = .025f
