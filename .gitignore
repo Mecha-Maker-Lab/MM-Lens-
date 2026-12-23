@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+.env
+*.jks
+*.p12
+node_modules/
+.kotlin/
+.idea/

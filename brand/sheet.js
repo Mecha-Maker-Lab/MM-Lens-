@@ -1,0 +1,5 @@
+const {chromium}=require('playwright'),fs=require('fs');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1500,height:760},deviceScaleFactor:+(process.argv[3]||1)});
+const u=k=>'data:image/svg+xml;base64,'+fs.readFileSync(__dirname+'/eye_'+k+'.svg').toString('base64');
+const n={a:'1',b:'2',c:'3'};
+await p.setContent('<body style="margin:0;background:#E9ECEF;font:600 34px sans-serif;display:flex;gap:30px;padding:30px;box-sizing:border-box">'+['1','2','3'].map(k=>`<div style="width:460px;text-align:center"><img src="${u(k)}" style="width:460px;height:460px;border-radius:100px;display:block"><div style="display:flex;gap:26px;align-items:center;justify-content:center;margin:24px 0 14px"><img src="${u(k)}" style="width:120px;height:120px;border-radius:50%"><img src="${u(k)}" style="width:72px;height:72px;border-radius:18px"><img src="${u(k)}" style="width:48px;height:48px;border-radius:12px"></div>${k}</div>`).join(''));
+await p.screenshot({path:process.argv[2]});await b.close()})()
