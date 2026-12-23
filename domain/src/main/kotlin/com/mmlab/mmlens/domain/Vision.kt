@@ -77,42 +77,28 @@ class Tracker(private val minHits: Int = 2, private val maxMisses: Int = 5, priv
     fun clear() = tracks.clear()
 }
 
-/** ما اختار المستخدم التركيز عليه. */
-sealed interface Focus {
-    data object All : Focus
-    data class Thing(val target: Detection) : Focus
-    data class Area(val box: Box) : Focus
-    data class Only(val kind: Kind) : Focus
-    data class Query(val text: String) : Focus
+/** العدسات الأربع: كل عدسة تغيّر ما يُبرز على الصورة، والتفاصيل تبقى في البطاقة. */
+@Serializable
+enum class Lens {
+    GENERAL, INSPECT, TEXT, COUNT;
 
-    /** يتابع الشيء المختار في الإطار الجديد: بالمعرّف، ثم بأقرب شيء من الاسم نفسه إن ضاع تتبعه. */
-    fun follow(now: List<Detection>): Focus {
-        if (this !is Thing) return this
-        val same = now.firstOrNull { it.id == target.id }
-            ?: now.filter { it.kind == target.kind && it.key == target.key }
-                .maxByOrNull { it.box.iou(target.box) }?.takeIf { it.box.iou(target.box) > 0.05f }
-        return if (same == null) this else Thing(same)
-    }
-
-    /** الجزء الذي يُرسل للتحليل؛ null يعني الصورة كاملة. */
-    fun region(): Box? = when (this) {
-        is Thing -> target.box.padded(.08f)
-        is Area -> box.normalized()
-        else -> null
-    }
+    /** الوضع الحر يعمل كله على الجهاز، وفحص العيوب يحتاج النموذج السحابي. */
+    val free get() = this != INSPECT
 }
 
 object LabelPicker {
     const val MAX = 5
+    private const val MAX_TEXT = 14
 
-    /** يختار الوسوم المعروضة: حسب التركيز، ثم الأوضح والأكبر، دون تكديس وسوم فوق بعضها. */
-    fun pick(all: List<Detection>, focus: Focus, max: Int = MAX): List<Detection> {
-        val pool = when (focus) {
-            is Focus.Thing -> return all.filter { it.id == focus.target.id }.take(1)
-            is Focus.Area -> all.filter { focus.box.contains(it.box.cx, it.box.cy) }
-            is Focus.Only -> all.filter { it.kind == focus.kind }
-            else -> all
+    /** الوسوم المعروضة: الأوضح والأكبر دون تكديس، حسب العدسة. [countKey] النوع الذي يُعد. */
+    fun pick(all: List<Detection>, lens: Lens = Lens.GENERAL, countKey: String? = null): List<Detection> {
+        val pool = when (lens) {
+            Lens.GENERAL -> all
+            Lens.INSPECT -> all.filter { it.kind == Kind.OBJECT }
+            Lens.TEXT -> all.filter { it.kind != Kind.OBJECT }
+            Lens.COUNT -> return all.filter { it.kind == Kind.OBJECT && it.key == countKey }
         }
+        val max = if (lens == Lens.TEXT) MAX_TEXT else MAX
         val out = mutableListOf<Detection>()
         for (d in pool.sortedByDescending { it.score * (0.35f + min(it.box.area, 0.4f)) }) {
             if (out.size == max) break
@@ -124,6 +110,49 @@ object LabelPicker {
     /** أصغر شيء تحت الإصبع، لأن الأشياء الصغيرة تكون غالبًا داخل الكبيرة. */
     fun hit(shown: List<Detection>, x: Float, y: Float): Detection? =
         shown.filter { it.box.padded(.1f).contains(x, y) }.minByOrNull { it.box.area }
+
+    /** مكان مربع تقريبًا حول الإصبع لشيء لا وسم عليه. [aspect] عرض الصورة على ارتفاعها. */
+    fun around(x: Float, y: Float, aspect: Float): Box {
+        val w = .42f
+        val h = w * aspect
+        val l = (x - w / 2).coerceIn(0f, 1f - w)
+        val t = (y - h / 2).coerceIn(0f, max(0f, 1f - h))
+        return Box(l, t, l + w, t + h).normalized()
+    }
+}
+
+object Counting {
+    /** عدد كل نوع ظاهر، والأكثر أولًا. */
+    fun types(all: List<Detection>): List<Pair<String, Int>> =
+        all.filter { it.kind == Kind.OBJECT }.groupingBy { it.key }.eachCount().toList().sortedByDescending { it.second }
+
+    /** النوع المعدود: ما اختاره المستخدم، وإلا الأكثر ظهورًا. */
+    fun key(all: List<Detection>, chosen: String?): String? = chosen ?: types(all).firstOrNull()?.first
+}
+
+/** يقترح عدسة أنسب للمشهد إن ثبت سببه [holdMs]، ومرة واحدة لكل عدسة حتى لا يزعج. */
+class LensHint(private val holdMs: Long = 2_000, private val showMs: Long = 6_000) {
+    private val done = mutableSetOf<Lens>()
+    private var candidate: Lens? = null
+    private var since = 0L
+
+    fun update(all: List<Detection>, lens: Lens, nowMs: Long): Lens? {
+        val fit = when {
+            lens != Lens.GENERAL -> null
+            all.count { it.kind == Kind.TEXT } >= 6 -> Lens.TEXT
+            (Counting.types(all).firstOrNull()?.second ?: 0) >= 5 -> Lens.COUNT
+            else -> null
+        }?.takeIf { it !in done }
+        if (fit != candidate) {
+            // اختفى السبب بعد أن ظهر الاقتراح: يكفي ظهوره مرة
+            candidate?.takeIf { nowMs - since > holdMs }?.let(done::add)
+            candidate = fit
+            since = nowMs
+        }
+        if (fit == null || nowMs - since < holdMs) return null
+        if (nowMs - since > holdMs + showMs) { done += fit; return null }
+        return fit
+    }
 }
 
 /** يحوّل بين إحداثيات الصورة والشاشة عندما تملأ الصورة الشاشة ويُقص الزائد (FILL_CENTER). */
