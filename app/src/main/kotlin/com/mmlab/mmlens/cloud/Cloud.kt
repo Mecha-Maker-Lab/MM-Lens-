@@ -21,6 +21,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 
 data class HttpReply(val status: Int, val body: String)
@@ -28,19 +29,32 @@ data class HttpReply(val status: Int, val body: String)
 /** ينفّذ طلبًا واحدًا؛ انقطاع الشبكة يصبح NO_NETWORK. */
 fun httpSend(call: HttpCall): HttpReply {
     val c = URL(call.url).openConnection() as HttpURLConnection
+    var connected = false
     try {
         c.connectTimeout = 15_000
         c.readTimeout = 90_000
-        call.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        // مفتاح ملصوق خطأً قد يحوي رموزًا لا تقبلها ترويسة HTTP
+        try {
+            call.headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        } catch (_: IllegalArgumentException) {
+            throw AnalysisException(Failure.BAD_KEY)
+        }
         if (call.body != null) {
             c.requestMethod = "POST"
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        c.connect()
+        connected = true
+        if (call.body != null) {
             c.outputStream.use { it.write(call.body!!.toByteArray()) }
         }
         val status = c.responseCode
         val stream = if (status in 200..299) c.inputStream else c.errorStream
         return HttpReply(status, stream?.use { it.readBytes().decodeToString() }.orEmpty())
+    } catch (_: SocketTimeoutException) {
+        // اتصلنا لكن الرد تأخر: النموذج بطيء أو مزدحم وليس انقطاعًا
+        throw AnalysisException(if (connected) Failure.BUSY else Failure.NO_NETWORK)
     } catch (_: IOException) {
         throw AnalysisException(Failure.NO_NETWORK)
     } finally {

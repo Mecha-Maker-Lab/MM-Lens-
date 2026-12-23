@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
         var ask by remember { mutableStateOf<Shot?>(null) }
         fun retry(shot: Shot) {
             app.store.update(s.id) { now -> now.copy(shots = now.shots.map { if (it.id == shot.id) it.copy(status = ShotStatus.PENDING) else it }) }
-            PendingWorker.schedule(this)
+            PendingWorker.schedule(this, now = true)
         }
         ask?.let { shot ->
             ResultPanel(Panel.Consent(app.prefs.provider)) { e ->

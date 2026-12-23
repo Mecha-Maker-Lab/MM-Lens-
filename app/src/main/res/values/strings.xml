@@ -44,6 +44,7 @@
     <string name="queued">Saved. It will be analyzed when the internet is back.</string>
     <string name="consent_title">Before the first picture is sent</string>
     <string name="consent_body">The part you choose is sent to %1$s to be explained. Faces are blurred on this device first. Free models may use pictures to improve their services.</string>
+    <string name="consent_server">the MM Lens server, then to the OpenRouter model service</string>
     <string name="consent_policy">Privacy policy</string>
     <string name="consent_agree">Agree and analyze</string>
     <string name="err_no_network">No internet. Start a session to save pictures and analyze them later.</string>

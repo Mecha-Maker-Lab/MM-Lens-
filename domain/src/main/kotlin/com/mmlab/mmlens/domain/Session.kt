@@ -45,7 +45,8 @@ class Recorder(initial: List<Seen> = emptyList()) {
 
     private fun id(kind: Kind, key: String) = "$kind|" + key.lowercase().filter { it.isLetterOrDigit() }
 
-    /** يعيد true إن تغيّر الجدول، حتى لا نحفظ دون داعٍ. */
+    /** يعيد true إن تغيّر الجدول، حتى لا نحفظ دون داعٍ. يُستدعى من خيط الكاميرا بينما تقرأ الواجهة الصفوف. */
+    @Synchronized
     fun observe(now: List<Detection>, timeMs: Long, name: (Detection) -> String): Boolean {
         var changed = false
         for ((id, group) in now.groupBy { id(it.kind, it.key) }) {
@@ -65,6 +66,7 @@ class Recorder(initial: List<Seen> = emptyList()) {
         return changed
     }
 
+    @Synchronized
     fun rows() = rows.values.toList()
 
     companion object { const val LIMIT = 300 }

@@ -8,15 +8,18 @@ import android.graphics.Rect
 import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
 import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.mmlab.mmlens.domain.AnalysisException
@@ -41,8 +44,8 @@ fun ImageProxy.upright(): Bitmap {
 private fun Rect.toBox(w: Int, h: Int) = Box(left / w.toFloat(), top / h.toFloat(), right / w.toFloat(), bottom / h.toFloat()).normalized()
 
 /**
- * المحلل الحي: يكشف الأشياء في كل إطار، ويقرأ النص والرموز مرتين في الثانية تقريبًا لأنها أبطأ.
- * يعمل كله على الجهاز في خيط واحد خاص به.
+ * المحلل الحي: يكشف الأشياء حتى 15 مرة في الثانية، ويقرأ النص والرموز مرتين في الثانية تقريبًا لأنها أبطأ.
+ * القراءة تجري بالتوازي حتى لا تتجمد الوسوم أثناءها. كل شيء على الجهاز.
  */
 class LiveAnalyzer(
     context: Context,
@@ -61,20 +64,26 @@ class LiveAnalyzer(
     private val codes = BarcodeScanning.getClient()
     private val objects = Tracker()
     private val texts = Tracker(minHits = 1, maxMisses = 1)
-    private var textShown = emptyList<Detection>()
+    @Volatile private var textShown = emptyList<Detection>()
+    @Volatile private var reading = false
     private var textAt = 0L
+    private var frameAt = 0L
     private var closed = false
 
     @Synchronized
     override fun analyze(image: ImageProxy) {
         image.use {
             if (closed) return
-            val frame = it.upright()
             val now = SystemClock.elapsedRealtime()
+            // سقف للسرعة يحفظ البطارية ولا تلاحظه العين
+            if (now - frameAt < 60) return
+            frameAt = now
+            val frame = it.upright()
             val things = objects.update(detect(frame, now))
-            if (now - textAt > 450) {
+            if (now - textAt > 450 && !reading) {
                 textAt = now
-                textShown = texts.update(read(frame))
+                reading = true
+                read(frame)
             }
             // معرّفات سالبة للنصوص حتى لا تتصادم مع معرّفات الأشياء
             onResult(things + textShown.map { t -> t.copy(id = -t.id) }, frame.width, frame.height)
@@ -89,16 +98,24 @@ class LiveAnalyzer(
         }
     }.getOrDefault(emptyList())
 
-    private fun read(b: Bitmap): List<Detection> {
+    private fun read(b: Bitmap) {
         val input = InputImage.fromBitmap(b, 0)
         val textTask = reader.process(input)
         val codeTask = codes.process(input)
-        val found = runCatching { Tasks.await(textTask) }.getOrNull()?.textBlocks.orEmpty().flatMap { it.lines }.mapNotNull { l ->
+        // قراءة واحدة فقط في كل وقت، فلا يتزاحم خيطان على texts
+        Tasks.whenAllComplete(textTask, codeTask).addOnCompleteListener(Runnable::run) {
+            textShown = texts.update(collect(b, textTask, codeTask))
+            reading = false
+        }
+    }
+
+    private fun collect(b: Bitmap, textTask: Task<Text>, codeTask: Task<List<Barcode>>): List<Detection> {
+        val found = textTask.takeIf { it.isSuccessful }?.result?.textBlocks.orEmpty().flatMap { it.lines }.mapNotNull { l ->
             val s = l.text.trim()
             val box = l.boundingBox?.toBox(b.width, b.height)
             if (s.length < 2 || box == null || l.confidence < 0.4f) null else Detection(textKind(s), s, l.confidence * .9f, box)
         }
-        val bars = runCatching { Tasks.await(codeTask) }.getOrNull().orEmpty().mapNotNull { c ->
+        val bars = codeTask.takeIf { it.isSuccessful }?.result.orEmpty().mapNotNull { c ->
             val s = c.displayValue ?: c.rawValue
             val box = c.boundingBox?.toBox(b.width, b.height)
             if (s.isNullOrBlank() || box == null) null else Detection(Kind.CODE, s, 1f, box)

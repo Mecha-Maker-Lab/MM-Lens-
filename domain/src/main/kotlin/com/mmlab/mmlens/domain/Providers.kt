@@ -54,7 +54,7 @@ object ProviderApi {
         val root = Json.parseToJsonElement(body).jsonObject
         val list = when (p) {
             Provider.GEMINI -> root.arr("models").filter { m -> m.arr0("supportedGenerationMethods").any { it.text() == "generateContent" } }
-                .map { ModelInfo(it.s("name").removePrefix("models/"), it.s("displayName"), false) }
+                .map { ModelInfo(it.s("name").removePrefix("models/"), it.s("displayName"), false) }.filter { m -> NOT_VISION.none { it in m.id } }
             Provider.CLAUDE -> root.arr("data").map { ModelInfo(it.s("id"), it.s("display_name"), false) }
             Provider.OPENAI -> root.arr("data").map { ModelInfo(it.s("id"), it.s("id"), false) }
                 .filter { m -> m.id.startsWith("gpt-") && NOT_VISION.none { it in m.id } }.sortedByDescending { it.id }
@@ -82,7 +82,8 @@ object ProviderApi {
                         }
                     }
                 }
-                putJsonObject("generationConfig") { put("responseMimeType", "application/json") }
+                // بعض النماذج المفتوحة لدى Google ترفض وضع JSON، والتعليمات نفسها تطلبه على أي حال
+                if (model.startsWith("gemini-")) putJsonObject("generationConfig") { put("responseMimeType", "application/json") }
             }.toString(),
         )
         Provider.CLAUDE -> HttpCall(

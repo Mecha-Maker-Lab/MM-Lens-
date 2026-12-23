@@ -88,6 +88,7 @@ import com.mmlab.mmlens.domain.Box as NBox
 import com.mmlab.mmlens.domain.Focus
 import com.mmlab.mmlens.domain.Kind
 import com.mmlab.mmlens.domain.ViewMap
+import com.mmlab.mmlens.domain.isolate
 import com.mmlab.mmlens.report.kindName
 import com.mmlab.mmlens.vision.LiveAnalyzer
 import com.mmlab.mmlens.vision.upright
@@ -127,7 +128,7 @@ fun CameraRoute(model: CameraModel, onReports: () -> Unit, onSettings: () -> Uni
         cameraFailed = failed,
         onEvent = { e ->
             when (e) {
-                CameraEvent.Analyze -> capture.takePicture(
+                CameraEvent.Analyze -> if (model.press()) capture.takePicture(
                     ContextCompat.getMainExecutor(context),
                     object : ImageCapture.OnImageCapturedCallback() {
                         override fun onCaptureSuccess(image: ImageProxy) = image.use { model.analyze(it.upright()) }
@@ -158,9 +159,10 @@ private fun selector(size: Size) = ResolutionSelector.Builder()
 private fun LivePreview(model: CameraModel, capture: ImageCapture, onFailed: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val view = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val view = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FILL_CENTER; keepScreenOn = true } }
     val thread = remember { Executors.newSingleThreadExecutor() }
-    var analyzer by remember { mutableStateOf<LiveAnalyzer?>(null) }
+    val live = remember { arrayOfNulls<LiveAnalyzer>(1) }
+    var release by remember { mutableStateOf({}) }
     LaunchedEffect(owner) {
         try {
             val provider = ProcessCameraProvider.awaitInstance(context)
@@ -169,11 +171,13 @@ private fun LivePreview(model: CameraModel, capture: ImageCapture, onFailed: () 
             val frames = ImageAnalysis.Builder().setResolutionSelector(selector(Size(960, 720)))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
             thread.execute {
-                val live = LiveAnalyzer(context.applicationContext, model::onFrame, model::onLiveBroken)
-                analyzer = live
-                frames.setAnalyzer(thread, live)
+                val a = LiveAnalyzer(context.applicationContext, model::onFrame, model::onLiveBroken)
+                live[0] = a
+                frames.setAnalyzer(thread, a)
             }
             provider.unbindAll()
+            // الكاميرا مرتبطة بعمر النشاط كله، فنفصلها بأنفسنا عند مغادرة هذه الشاشة
+            release = { frames.clearAnalyzer(); provider.unbind(preview, frames, capture) }
             val lens = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
             provider.bindToLifecycle(owner, lens, preview, frames, capture)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -183,7 +187,13 @@ private fun LivePreview(model: CameraModel, capture: ImageCapture, onFailed: () 
             onFailed()
         }
     }
-    DisposableEffect(Unit) { onDispose { runCatching { thread.execute { analyzer?.close() } }; thread.shutdown() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            release()
+            thread.execute { live[0]?.close() }
+            thread.shutdown()
+        }
+    }
     AndroidView({ view }, Modifier.fillMaxSize())
 }
 
@@ -236,6 +246,7 @@ fun CameraScreen(state: CameraState, cameraFailed: Boolean, onEvent: (CameraEven
                     state.drawing -> stringResource(R.string.focus_area_hint)
                     state.liveBroken -> stringResource(R.string.live_error)
                     state.focus == Focus.Only(Kind.DIAGRAM) -> stringResource(R.string.focus_diagram_hint)
+                    state.focus is Focus.Thing -> stringResource(R.string.focus_on, isolate(state.focus.target.label(lang)))
                     state.line.isNotBlank() -> state.line
                     state.focus == Focus.Only(Kind.TEXT) -> stringResource(R.string.focus_text_hint)
                     else -> stringResource(R.string.live_none)

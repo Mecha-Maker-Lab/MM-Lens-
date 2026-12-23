@@ -46,6 +46,8 @@ class AppTest {
 
     private fun model(blur: suspend (Bitmap) -> Bitmap = { it }, ask: suspend (String, ByteArray) -> String) = CameraModel(app, "ar", { "جلسة" }, blur, ask)
 
+    private fun CameraModel.shoot() { assertThat(press()).isTrue(); analyze(photo) }
+
     /** الجلسة تبقى بعد إغلاق التطبيق فجأة وتصبح تقريرا منتهيا. */
     @Test fun crashKeepsSession() {
         val root = File(app.filesDir, "t1")
@@ -63,7 +65,7 @@ class AppTest {
         val m = model({ throw AnalysisException(Failure.FACE_CHECK) }) { _, _ -> sent++; good }
         m.startSession()
         val id = m.state.value.sessionId!!
-        m.analyze(photo)
+        m.shoot()
         waitFor { m.state.value.panel is Panel.Failed }
         assertThat(m.state.value.panel).isEqualTo(Panel.Failed(Failure.FACE_CHECK))
         assertThat(sent).isEqualTo(0)
@@ -75,7 +77,7 @@ class AppTest {
         app.getSharedPreferences("settings", 0).edit().clear().commit()
         var sent = 0
         val m = model { _, _ -> sent++; good }
-        m.analyze(photo)
+        m.shoot()
         assertThat(m.state.value.panel).isInstanceOf(Panel.Consent::class.java)
         assertThat(sent).isEqualTo(0)
         m.agree()
@@ -87,12 +89,12 @@ class AppTest {
     @Test fun offlineQueuesInSessionOnly() {
         androidx.work.WorkManager.initialize(app, androidx.work.Configuration.Builder().build())
         val m = model { _, _ -> throw AnalysisException(Failure.NO_NETWORK) }
-        m.analyze(photo)
+        m.shoot()
         waitFor { m.state.value.panel is Panel.Failed }
         m.closePanel()
         m.startSession()
         val id = m.state.value.sessionId!!
-        m.analyze(photo)
+        m.shoot()
         waitFor { m.state.value.panel == Panel.Queued }
         val s = app.store.get(id)!!
         assertThat(s.pending).isTrue()
@@ -105,7 +107,7 @@ class AppTest {
         val m = model { _, _ -> gate.await(); good }
         m.startSession()
         val id = m.state.value.sessionId!!
-        m.analyze(photo)
+        m.shoot()
         waitFor { app.store.get(id)!!.shots.size == 1 }
         m.closePanel()
         gate.complete(Unit)
@@ -165,5 +167,55 @@ class AppTest {
         assertThat(HttpReply(200, "x").status).isEqualTo(200)
         val e = runCatching { com.mmlab.mmlens.cloud.httpSend(com.mmlab.mmlens.domain.HttpCall("http://127.0.0.1:1/", emptyMap(), null)) }.exceptionOrNull()
         assertThat((e as AnalysisException).failure).isEqualTo(Failure.NO_NETWORK)
+    }
+
+    /** ضغطتان سريعتان ترسلان صورة واحدة، وإغلاق اللوحة قبل الالتقاط يلغي الإرسال. */
+    @Test fun doublePressSendsOnce() {
+        var sent = 0
+        val m = model { _, _ -> sent++; good }
+        assertThat(m.press()).isTrue()
+        assertThat(m.press()).isFalse()
+        m.closePanel()
+        m.analyze(photo)
+        ShadowLooper.idleMainLooper()
+        assertThat(sent).isEqualTo(0)
+        m.shoot()
+        waitFor { m.state.value.panel is Panel.Done }
+        assertThat(sent).isEqualTo(1)
+    }
+
+    /** لقطة قيد التحليل لا يرسلها العامل الخلفي مرة ثانية. */
+    @Test fun workerSkipsShotInFlight() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val m = model { _, _ -> gate.await(); good }
+        m.startSession()
+        val id = m.state.value.sessionId!!
+        m.shoot()
+        waitFor { app.store.get(id)!!.shots.size == 1 }
+        // لا مفتاح هنا: لو حاول العامل إرسالها لأصبحت FAILED
+        kotlinx.coroutines.runBlocking { com.mmlab.mmlens.cloud.runPending(app) }
+        assertThat(app.store.get(id)!!.shots[0].status).isEqualTo(ShotStatus.PENDING)
+        gate.complete(Unit)
+        waitFor { app.store.get(id)!!.shots[0].status == ShotStatus.DONE && app.inFlight.isEmpty() }
+    }
+
+    /** الشيء المختار إن اختفى ثانيتين يعود التركيز للعام. */
+    @Test fun lostTargetReturnsToAll() {
+        val m = model { _, _ -> good }
+        val cup = Detection(Kind.OBJECT, "cup", .9f, Box(.1f, .1f, .5f, .5f), 1)
+        m.onFrame(listOf(cup), 3, 4)
+        m.tap(.3f, .3f)
+        assertThat(m.state.value.focus).isEqualTo(com.mmlab.mmlens.domain.Focus.Thing(cup))
+        m.onFrame(emptyList(), 3, 4)
+        assertThat(m.state.value.focus).isInstanceOf(com.mmlab.mmlens.domain.Focus.Thing::class.java)
+        Thread.sleep(2100)
+        m.onFrame(emptyList(), 3, 4)
+        assertThat(m.state.value.focus).isEqualTo(com.mmlab.mmlens.domain.Focus.All)
+    }
+
+    /** مفتاح فيه سطر جديد يعطي رسالة مفهومة ولا يُسقط التطبيق. */
+    @Test fun brokenKeyIsReported() {
+        val e = runCatching { com.mmlab.mmlens.cloud.httpSend(com.mmlab.mmlens.domain.HttpCall("http://127.0.0.1:1/", mapOf("Authorization" to "a\nb"), null)) }.exceptionOrNull()
+        assertThat((e as AnalysisException).failure).isEqualTo(Failure.BAD_KEY)
     }
 }

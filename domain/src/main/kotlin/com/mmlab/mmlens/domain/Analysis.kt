@@ -29,7 +29,7 @@ data class Analysis(
 @Serializable data class Wrap(val summary: String = "", val notes: List<String> = emptyList())
 
 /** سبب الفشل؛ الواجهة تترجمه لنص مفهوم. */
-enum class Failure { NO_NETWORK, NEEDS_KEY, BAD_KEY, NEEDS_MODEL, NEEDS_SIGN_IN, QUOTA, BUSY, BAD_REPLY, FACE_CHECK, SERVICE }
+enum class Failure { NO_NETWORK, NEEDS_KEY, BAD_KEY, NEEDS_MODEL, NEEDS_SIGN_IN, QUOTA, BUSY, BAD_REPLY, FACE_CHECK, CAMERA, SERVICE }
 
 class AnalysisException(val failure: Failure) : Exception(failure.name)
 

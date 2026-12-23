@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.mmlab.mmlens.R
 import com.mmlab.mmlens.domain.Analysis
 import com.mmlab.mmlens.domain.Failure
+import com.mmlab.mmlens.domain.Provider
 
 fun failureText(f: Failure) = when (f) {
     Failure.NO_NETWORK -> R.string.err_no_network
@@ -44,6 +45,7 @@ fun failureText(f: Failure) = when (f) {
     Failure.BUSY -> R.string.err_busy
     Failure.BAD_REPLY -> R.string.err_bad_reply
     Failure.FACE_CHECK -> R.string.err_face_check
+    Failure.CAMERA -> R.string.cam_error
     Failure.SERVICE -> R.string.err_service
 }
 
@@ -86,7 +88,7 @@ fun PanelBody(panel: Panel, onEvent: (CameraEvent) -> Unit) = Column(
         is Panel.Consent -> {
             val uri = LocalUriHandler.current
             Text(stringResource(R.string.consent_title), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.consent_body, panel.provider.title), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.consent_body, if (panel.provider == Provider.MMLENS) stringResource(R.string.consent_server) else panel.provider.title), style = MaterialTheme.typography.bodyLarge)
             if (panel.provider.policyUrl.isNotBlank()) TextButton({ uri.openUri(panel.provider.policyUrl) }) { Text(stringResource(R.string.consent_policy)) }
             Wide(R.string.consent_agree) { onEvent(CameraEvent.Agree) }
             TextButton({ onEvent(CameraEvent.ClosePanel) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }

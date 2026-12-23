@@ -24,10 +24,11 @@ class PendingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     companion object {
-        fun schedule(context: Context) {
+        /** [now] لطلب المستخدم: يلغي مهلة الانتظار الطويلة بعد فشل سابق. */
+        fun schedule(context: Context, now: Boolean = false) {
             val work = OneTimeWorkRequestBuilder<PendingWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("pending", ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+            WorkManager.getInstance(context).enqueueUniqueWork("pending", if (now) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, work)
         }
     }
 }
@@ -37,7 +38,7 @@ suspend fun runPending(app: App): Boolean {
     // تغيّر المزود قبل موافقة المستخدم عليه: لا نرسل له شيئًا حتى يوافق
     if (!app.prefs.agreed(app.prefs.provider)) return true
     for (s in app.store.all.value) {
-        for (shot in s.shots.filter { it.status == ShotStatus.PENDING }) {
+        for (shot in s.shots.filter { it.status == ShotStatus.PENDING && it.id !in app.inFlight }) {
             val file = app.store.image(s.id, shot.image)
             val done = try {
                 val a = ReplyParser.analysis(app.cloud.ask(app, shot.prompt, file.readBytes()))
@@ -51,18 +52,22 @@ suspend fun runPending(app: App): Boolean {
             }
             app.store.update(s.id) { now -> now.copy(shots = now.shots.map { if (it.id == shot.id) done else it }) }
         }
-        app.store.get(s.id)?.let { summarize(app, it) }
+        if (app.store.get(s.id)?.let { summarize(app, it) } == false) return false
     }
     return true
 }
 
-/** يكتب ملخص الجلسة المنتهية مرة واحدة. فشله لا يعطل التقرير، فاللقطات والجدول موجودة. */
-suspend fun summarize(app: App, s: Session) {
-    if (!app.prefs.agreed(app.prefs.provider) || s.endMs == null || s.pending || s.summary.isNotBlank() || s.shots.none { it.result != null }) return
-    try {
+/**
+ * يكتب ملخص الجلسة المنتهية مرة واحدة. فشله لا يعطل التقرير، فاللقطات والجدول موجودة.
+ * يعيد false إن انقطع الإنترنت ويلزم العودة لاحقًا.
+ */
+suspend fun summarize(app: App, s: Session): Boolean {
+    if (!app.prefs.agreed(app.prefs.provider) || s.endMs == null || s.pending || s.summary.isNotBlank() || s.shots.none { it.result != null }) return true
+    return try {
         val w = ReplyParser.wrap(app.cloud.ask(app, Prompts.wrap(s.lang, s), null))
         app.store.update(s.id) { it.copy(summary = w.summary, notes = w.notes) }
-    } catch (_: AnalysisException) {
-        // يعرض التقرير ملخصات اللقطات بدلًا منه
+        true
+    } catch (e: AnalysisException) {
+        e.failure != Failure.NO_NETWORK
     }
 }

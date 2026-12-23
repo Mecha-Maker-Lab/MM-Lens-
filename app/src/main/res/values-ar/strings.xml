@@ -43,6 +43,7 @@
     <string name="queued">حُفظت اللقطة. ستُحلَّل عند عودة الإنترنت.</string>
     <string name="consent_title">قبل إرسال أول صورة</string>
     <string name="consent_body">يُرسل الجزء المختار إلى %1$s لتفسيره. تُموَّه الوجوه على هذا الجهاز أولًا. قد تستخدم النماذج المجانية الصور لتحسين خدماتها.</string>
+    <string name="consent_server">خادم MM Lens ثم إلى خدمة النماذج OpenRouter</string>
     <string name="consent_policy">سياسة الخصوصية</string>
     <string name="consent_agree">موافقة وتحليل</string>
     <string name="err_no_network">لا يوجد إنترنت. ابدأ جلسة لحفظ اللقطات وتحليلها لاحقًا.</string>

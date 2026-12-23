@@ -65,14 +65,19 @@ class CameraModel(
     val state = _state.asStateFlow()
     private var recorder: Recorder? = null
     private var savedAt = 0L
+    private var lostAt = 0L
 
     /** لقطة تنتظر موافقة المستخدم على الإرسال. */
     private var held: Pair<Bitmap, Focus>? = null
 
     /** نتيجة إطار من المحلل الحي (تصل من خيط التحليل). */
     fun onFrame(all: List<Detection>, w: Int, h: Int) {
+        // الشيء المختار خرج من الصورة منذ ثانيتين: نعود للعام بدل إرسال مكان لم يعد فيه
+        val target = (_state.value.focus.follow(all) as? Focus.Thing)?.target
+        if (target == null || all.any { it.id == target.id }) lostAt = 0L else if (lostAt == 0L) lostAt = System.currentTimeMillis()
+        val lost = lostAt != 0L && System.currentTimeMillis() - lostAt > LOST_MS
         _state.update { s ->
-            val focus = s.focus.follow(all)
+            val focus = if (lost && s.focus is Focus.Thing && s.panel == Panel.None) Focus.All else s.focus.follow(all)
             val shown = LabelPicker.pick(all, focus)
             s.copy(shown = shown, imgW = w, imgH = h, focus = focus, line = LiveLine.of(shown, lang) { it.label(lang) })
         }
@@ -114,11 +119,20 @@ class CameraModel(
         saveRows(id)
         recorder = null
         _state.update { it.copy(sessionId = null, panel = Panel.None) }
-        app.store.update(id) { it.copy(endMs = System.currentTimeMillis()) }?.let { s -> app.scope.launch { summarize(app, s) } }
+        app.store.update(id) { it.copy(endMs = System.currentTimeMillis()) }?.let(::wrapUp)
         return id
     }
 
+    /** لحظة الضغط على «تحليل»، قبل وصول الصورة. false إن كان هناك تحليل جارٍ، فلا تُرسل صورتان بضغطتين. */
+    fun press(): Boolean {
+        if (_state.value.panel != Panel.None) return false
+        _state.update { it.copy(panel = Panel.Working) }
+        return true
+    }
+
     fun analyze(photo: Bitmap) {
+        // أغلق المستخدم اللوحة قبل اكتمال الالتقاط: ألغى الطلب
+        if (_state.value.panel != Panel.Working) return
         val focus = _state.value.focus
         val p = app.prefs.provider
         if (!app.prefs.agreed(p)) {
@@ -134,7 +148,7 @@ class CameraModel(
         held = null
         app.prefs.agree(app.prefs.provider)
         // لقطات سابقة كانت تنتظر هذه الموافقة
-        if (app.store.all.value.any { it.pending }) PendingWorker.schedule(app)
+        if (app.store.all.value.any { it.pending }) PendingWorker.schedule(app, now = true)
         run(photo, focus)
     }
 
@@ -149,6 +163,7 @@ class CameraModel(
                 val jpeg = withContext(app.io) { Prepare.crop(blur(photo), focus.region()).jpeg() }
                 if (session != null) {
                     val id = UUID.randomUUID().toString()
+                    app.inFlight += id
                     shot = Shot(id, System.currentTimeMillis(), "$id.jpg", prompt)
                     withContext(app.io) { app.store.putImage(session, shot.image, jpeg) }
                     app.store.update(session) { it.copy(shots = it.shots + shot) }
@@ -158,7 +173,6 @@ class CameraModel(
                 Panel.Done(a)
             } catch (e: AnalysisException) {
                 if (e.failure == Failure.NO_NETWORK && shot != null) {
-                    PendingWorker.schedule(app)
                     Panel.Queued
                 } else {
                     finish(session, shot, ShotStatus.FAILED, null)
@@ -167,22 +181,31 @@ class CameraModel(
             } catch (_: java.io.IOException) {
                 finish(session, shot, ShotStatus.FAILED, null)
                 Panel.Failed(Failure.SERVICE)
+            } finally {
+                shot?.let { app.inFlight -= it.id }
             }
+            if (panel == Panel.Queued) PendingWorker.schedule(app)
             // إن أغلق المستخدم اللوحة أثناء الانتظار لا نعيد فتحها
             _state.update { if (it.panel == Panel.Working) it.copy(panel = panel) else it }
         }
     }
 
-    private suspend fun finish(session: String?, shot: Shot?, status: ShotStatus, a: Analysis?) {
+    private fun finish(session: String?, shot: Shot?, status: ShotStatus, a: Analysis?) {
         if (session == null || shot == null) return
         val s = app.store.update(session) { now ->
             now.copy(shots = now.shots.map { if (it.id == shot.id) it.copy(status = status, result = a) else it })
         }
         // وصلت آخر نتيجة بعد إنهاء الجلسة: نكتب الملخص الآن
-        if (s != null) summarize(app, s)
+        if (s != null) wrapUp(s)
     }
 
-    fun cameraFailed() = _state.update { it.copy(panel = Panel.Failed(Failure.SERVICE)) }
+    private fun wrapUp(s: Session) {
+        app.scope.launch { if (!summarize(app, s)) PendingWorker.schedule(app) }
+    }
+
+    fun cameraFailed() = _state.update { it.copy(panel = Panel.Failed(Failure.CAMERA)) }
 
     override fun onCleared() { endSession() }
+
+    private companion object { const val LOST_MS = 2000 }
 }

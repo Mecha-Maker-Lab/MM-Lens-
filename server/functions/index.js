@@ -56,7 +56,9 @@ async function rewardKeys() {
 exports.api = onRequest({ secrets: [MODEL_KEY], timeoutSeconds: 90, memory: "512MiB", maxInstances: 10 }, async (req, res) => {
   if (req.path === "/reward" && req.method === "GET") {
     const reward = verifyReward(req.originalUrl.split("?")[1] || "", await rewardKeys());
-    if (!reward || reward.unit !== AD_UNIT.value()) return res.status(403).end();
+    if (!reward) return res.status(403).end();
+    // فحص الرابط من لوحة AdMob يحتاج ردًا ناجحًا، دون إضافة رصيد
+    if (!reward.uid || !reward.id || reward.unit !== AD_UNIT.value()) return res.status(200).end();
     await db.runTransaction(async (t) => {
       const once = db.doc(`rewards/${reward.id}`), user = db.doc(`users/${reward.uid}`);
       if ((await t.get(once)).exists) return; // إشعار مكرر

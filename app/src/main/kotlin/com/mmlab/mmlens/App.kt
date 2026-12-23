@@ -14,12 +14,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** يجمع أجزاء التطبيق في مكان واحد (حقن يدوي بسيط بدل مكتبة). */
 class App : Application() {
     /** لعمل يجب أن يكتمل ولو غادر المستخدم الشاشة، مثل حفظ نتيجة تحليل. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val io = Dispatchers.IO
+
+    /** لقطات تُحلَّل الآن في المقدمة، حتى لا يرسلها العامل الخلفي مرة ثانية. */
+    val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val prefs by lazy { Prefs(this) }
     val keys by lazy { KeyVault(this) }
     val google by lazy { GoogleAuth(prefs) }

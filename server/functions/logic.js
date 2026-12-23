@@ -33,18 +33,25 @@ function validate(body) {
   return typeof body.image === "string" && body.image.length > 0 && body.image.length <= MAX_IMAGE && /^[A-Za-z0-9+/]+=*$/.test(body.image);
 }
 
-/** يتحقق من توقيع Google على إشعار المكافأة (AdMob SSV). keys: خريطة رقم المفتاح ← PEM. */
+/**
+ * يتحقق من توقيع Google على إشعار المكافأة (AdMob SSV). keys: خريطة رقم المفتاح ← PEM.
+ * null: توقيع غير صالح. دون uid: إشعار سليم لا يخص مستخدمًا، مثل فحص الرابط من لوحة AdMob.
+ */
 function verifyReward(rawQuery, keys) {
   const cut = rawQuery.indexOf("&signature=");
   if (cut < 0) return null;
-  const q = new URLSearchParams(rawQuery);
-  const pem = keys[q.get("key_id")];
+  const tail = new URLSearchParams(rawQuery.slice(cut + 1));
+  const pem = keys[tail.get("key_id")];
   if (!pem) return null;
-  const ok = crypto.verify("sha256", Buffer.from(rawQuery.slice(0, cut)), pem, Buffer.from(q.get("signature"), "base64url"));
-  // نقرأ الحقول من الجزء الموقّع وحده
-  const signed = new URLSearchParams(rawQuery.slice(0, cut));
-  const uid = signed.get("user_id"), id = signed.get("transaction_id");
-  return ok && uid && id && /^[\w-]+$/.test(uid) && /^[\w-]+$/.test(id) ? { uid, id, unit: signed.get("ad_unit") } : null;
+  const content = rawQuery.slice(0, cut), sig = Buffer.from(tail.get("signature"), "base64url");
+  // Google توقّع النص بعد فك ترميزه، فنقبل الصيغتين
+  const forms = [content];
+  try { forms.push(decodeURIComponent(content)); } catch { /* ترميز غير صالح: تكفي الصيغة الخام */ }
+  if (!forms.some((f) => crypto.verify("sha256", Buffer.from(f), pem, sig))) return null;
+  const signed = new URLSearchParams(content);
+  // حقل مكرر يعني محاولة تلاعب
+  const one = (k) => { const v = signed.getAll(k); return v.length === 1 && /^[\w-]+$/.test(v[0]) ? v[0] : undefined; };
+  return { uid: one("user_id"), id: one("transaction_id"), unit: one("ad_unit") };
 }
 
 module.exports = { take, refund, validate, verifyReward, day, FREE_PER_DAY, TEXT_PER_DAY };

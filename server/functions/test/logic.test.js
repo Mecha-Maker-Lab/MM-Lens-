@@ -34,4 +34,11 @@ test("المكافأة تُقبل بتوقيع صحيح فقط", () => {
   assert.equal(verifyReward(`${msg.replace("u1", "u2")}&signature=${sig}&key_id=7`, keys), null);
   assert.equal(verifyReward(`${msg}&signature=${sig}&key_id=8`, keys), null);
   assert.equal(verifyReward("", keys), null);
+  const sign = (m) => crypto.sign("sha256", Buffer.from(m), privateKey).toString("base64url");
+  const plain = "ad_unit=55&reward_item=تحليل&transaction_id=t9&user_id=u1", enc = encodeURI(plain);
+  assert.equal(verifyReward(`${enc}&signature=${sign(plain)}&key_id=7`, keys).id, "t9");
+  const probe = "ad_unit=1&transaction_id=x1";
+  assert.equal(verifyReward(`${probe}&signature=${sign(probe)}&key_id=7`, keys).uid, undefined);
+  const twice = "ad_unit=55&transaction_id=a&transaction_id=b&user_id=u1";
+  assert.equal(verifyReward(`${twice}&signature=${sign(twice)}&key_id=7`, keys).id, undefined);
 });
