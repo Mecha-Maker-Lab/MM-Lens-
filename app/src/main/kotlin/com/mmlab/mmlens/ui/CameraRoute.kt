@@ -66,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import com.mmlab.mmlens.domain.Box as NBox
@@ -206,12 +207,15 @@ private fun LivePreview(model: CameraModel, state: CameraState, onCamera: (Camer
     AndroidView({ view }, Modifier.fillMaxSize())
 }
 
-private suspend fun ImageCapture.shoot(): Bitmap? = suspendCancellableCoroutine { c ->
-    // فك الصورة خارج خيط الواجهة حتى لا تتجمد لحظة الالتقاط
-    takePicture(Dispatchers.Default.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
-        override fun onCaptureSuccess(image: ImageProxy) = image.use { val b = runCatching { it.upright() }.getOrNull(); if (c.isActive) c.resume(b) }
-        override fun onError(exception: ImageCaptureException) { if (c.isActive) c.resume(null) }
-    })
+/** صورة كاملة الدقة، أو null إن فشلت الكاميرا أو لم ترد خلال 6 ثوانٍ، حتى لا تنتظر البطاقة بلا نهاية. */
+private suspend fun ImageCapture.shoot(): Bitmap? = withTimeoutOrNull(6_000) {
+    suspendCancellableCoroutine { c ->
+        // فك الصورة خارج خيط الواجهة حتى لا تتجمد لحظة الالتقاط
+        takePicture(Dispatchers.Default.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) = image.use { val b = runCatching { it.upright() }.getOrNull(); if (c.isActive) c.resume(b) }
+            override fun onError(exception: ImageCaptureException) { if (c.isActive) c.resume(null) }
+        })
+    }
 }
 
 /** معاينة بسيطة لالتقاط صورة القياس فيها المرجع، دون تحليل حي. */

@@ -2,17 +2,20 @@ package com.mmlab.mmlens
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +64,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app.firstRunLanguage()
-        enableEdgeToEdge()
         // عناصر بقيت من مرة سابقة أُغلق فيها التطبيق قبل تحليلها
         if (app.store.all.value.any { it.pending }) PendingWorker.schedule(this)
         setContent { Root() }
@@ -93,7 +95,14 @@ class MainActivity : AppCompatActivity() {
             })
         }
         val state by model.state.collectAsState()
-        LensTheme(forceDark = at == "camera" || at == "measure") {
+        val dark = at == "camera" || at == "measure"
+        val night = dark || isSystemInDarkTheme()
+        // أيقونات شريط الحالة تتبع لون الشاشة لا الهاتف: الكاميرا داكنة دائمًا
+        LaunchedEffect(night) {
+            val bars = if (night) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            enableEdgeToEdge(bars, bars)
+        }
+        LensTheme(forceDark = dark) {
             when (at) {
                 "camera" -> {
                     DisposableEffect(state.free) {

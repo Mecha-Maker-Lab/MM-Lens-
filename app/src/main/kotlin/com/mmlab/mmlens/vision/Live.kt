@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.SystemClock
+import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.google.android.gms.tasks.Task
@@ -60,7 +61,7 @@ class LiveAnalyzer(
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath("detector.tflite").build())
                 .setRunningMode(RunningMode.VIDEO).setScoreThreshold(0.42f).setMaxResults(60).build(),
         )
-    }.onFailure { onBroken() }.getOrNull()
+    }.onFailure { Log.w("MMLens", "detector", it); onBroken() }.getOrNull()
     private val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val codes = BarcodeScanning.getClient()
     private val objects = Tracker()

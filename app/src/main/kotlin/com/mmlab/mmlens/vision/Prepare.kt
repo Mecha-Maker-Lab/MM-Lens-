@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.util.Log
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.imageclassifier.ImageClassifier
@@ -37,13 +38,13 @@ class CardReader(private val context: Context) {
         runCatching {
             ImageClassifier.createFromOptions(context, ImageClassifier.ImageClassifierOptions.builder()
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath("classifier.tflite").build()).setMaxResults(1).build())
-        }.getOrNull()
+        }.onFailure { Log.w("MMLens", "classifier", it) }.getOrNull()
     }
     private val embedder by lazy {
         runCatching {
             ImageEmbedder.createFromOptions(context, ImageEmbedder.ImageEmbedderOptions.builder()
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath("embedder.tflite").build()).build())
-        }.getOrNull()
+        }.onFailure { Log.w("MMLens", "embedder", it) }.getOrNull()
     }
     private val en by lazy { names("names_en.txt") }
     private val ar by lazy { names("names_ar.txt") }
